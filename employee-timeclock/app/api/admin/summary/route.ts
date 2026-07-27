@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
+
 import { requireAdmin } from "@/lib/auth-server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { dateKey, dateRangeToUtc } from "@/lib/time";
@@ -7,20 +8,16 @@ import { dateKey, dateRangeToUtc } from "@/lib/time";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function getSafeErrorMessage(error: unknown): string {
-  const rawMessage =
+function safeError(error: unknown): string {
+  const message =
     error instanceof Error
       ? error.message
       : String(error || "Unknown server error");
 
-  return rawMessage
+  return message
     .replace(
       /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/g,
       "[PRIVATE KEY HIDDEN]"
-    )
-    .replace(
-      /AIza[0-9A-Za-z_-]{20,}/g,
-      "[API KEY HIDDEN]"
     )
     .slice(0, 500);
 }
@@ -36,7 +33,8 @@ export async function GET(request: NextRequest) {
     const [employeesSnapshot, shiftsSnapshot] = await Promise.all([
       db.collection("employees").get(),
 
-      db.collection("shifts")
+      db
+        .collection("shifts")
         .where("timeIn", ">=", Timestamp.fromDate(start))
         .where("timeIn", "<=", Timestamp.fromDate(end))
         .orderBy("timeIn", "desc")
@@ -47,8 +45,8 @@ export async function GET(request: NextRequest) {
     let totalMinutesToday = 0;
     let openShifts = 0;
 
-    for (const doc of shiftsSnapshot.docs) {
-      const data = doc.data();
+    for (const document of shiftsSnapshot.docs) {
+      const data = document.data();
 
       if (data.status === "OPEN") {
         openShifts += 1;
@@ -66,11 +64,12 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       activeEmployees: employeesSnapshot.docs.filter(
-        (doc) => doc.data().active
+        (document) => document.data().active
       ).length,
 
       currentlyClockedIn: employeesSnapshot.docs.filter(
-        (doc) => Boolean(doc.data().activeShiftId)
+        (document) =>
+          Boolean(document.data().activeShiftId)
       ).length,
 
       shiftsToday: shiftsSnapshot.size,
@@ -80,7 +79,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("ADMIN SUMMARY ERROR:", error);
 
-    const message = getSafeErrorMessage(error);
+    const message = safeError(error);
 
     if (message === "UNAUTHORIZED") {
       return NextResponse.json(
