@@ -1,3 +1,5 @@
+import "server-only";
+
 import {
   App,
   cert,
@@ -9,62 +11,45 @@ import {
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
-type FirebaseServiceAccount = {
-  project_id: string;
-  client_email: string;
-  private_key: string;
+type ServiceAccountJson = {
+  project_id?: string;
+  client_email?: string;
+  private_key?: string;
 };
 
-function getServiceAccount(): FirebaseServiceAccount {
+function loadServiceAccount() {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 
-  if (rawJson) {
-    try {
-      const parsed = JSON.parse(rawJson) as FirebaseServiceAccount;
-
-      if (
-        !parsed.project_id ||
-        !parsed.client_email ||
-        !parsed.private_key
-      ) {
-        throw new Error(
-          "The Firebase service-account JSON is missing required fields."
-        );
-      }
-
-      return {
-        project_id: parsed.project_id,
-        client_email: parsed.client_email,
-        private_key: parsed.private_key.replace(/\\n/g, "\n")
-      };
-    } catch (error) {
-      console.error(
-        "Unable to parse FIREBASE_SERVICE_ACCOUNT_JSON:",
-        error instanceof Error ? error.message : error
-      );
-
-      throw new Error(
-        "Firebase service-account JSON is invalid."
-      );
-    }
+  if (!rawJson) {
+    throw new Error(
+      "FIREBASE_SERVICE_ACCOUNT_JSON is missing in Vercel."
+    );
   }
 
-  // Fallback support for the original three variables.
-  const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-  const privateKey =
-    process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  let serviceAccount: ServiceAccountJson;
 
-  if (!projectId || !clientEmail || !privateKey) {
+  try {
+    serviceAccount = JSON.parse(rawJson);
+  } catch {
     throw new Error(
-      "Firebase Admin environment variables are incomplete."
+      "FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON."
+    );
+  }
+
+  if (
+    !serviceAccount.project_id ||
+    !serviceAccount.client_email ||
+    !serviceAccount.private_key
+  ) {
+    throw new Error(
+      "The service-account JSON is missing project_id, client_email, or private_key."
     );
   }
 
   return {
-    project_id: projectId,
-    client_email: clientEmail,
-    private_key: privateKey
+    projectId: serviceAccount.project_id,
+    clientEmail: serviceAccount.client_email,
+    privateKey: serviceAccount.private_key.replace(/\\n/g, "\n")
   };
 }
 
@@ -73,14 +58,10 @@ function getAdminApp(): App {
     return getApp();
   }
 
-  const serviceAccount = getServiceAccount();
+  const serviceAccount = loadServiceAccount();
 
   return initializeApp({
-    credential: cert({
-      projectId: serviceAccount.project_id,
-      clientEmail: serviceAccount.client_email,
-      privateKey: serviceAccount.private_key
-    })
+    credential: cert(serviceAccount)
   });
 }
 
